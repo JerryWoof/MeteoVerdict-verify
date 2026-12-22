@@ -142,3 +142,39 @@ export type SnapFile = {
 };
 
 export type LeadPick = number | "all";
+
+export type Metric = "tmax" | "tmin" | "temperature" | "wind";
+export type Hypothesis = "blend" | "public";
+export type VerdictLabel = "not_enough_data" | "preliminary" | "works" | "lower_error" | "higher_error" | "not_shown";
+
+export type TestRow = {
+  hypothesis: Hypothesis;
+  metric: Metric;
+  label: VerdictLabel;
+  days: number;
+  pairs: number;
+  ai_mae?: number;
+  comp_mae?: number;
+  diff?: number;
+  ci4?: [number, number] | null;
+  ci14?: [number, number] | null;
+  p?: number | null;
+  p_holm?: number | null;
+  months?: { month: string; days: number; diff: number }[];
+  chosen?: { k: string; blocks: number }[];
+  hindsight?: { k: string; diff: number; ci4: [number, number] | null };
+  excluded: { ai_pairs: number; without_comparator: number; too_few_hours: number; run_unavailable: number };
+};
+
+export type WeakDay = { day: string; ai_mae: number; blend_mae: number };
+
+export type VerdictVersion = {
+  model_version: string;
+  snapshot_days: number;
+  obs_days: { total: number; provisional: number };
+  outages: { expected: number; ok: number; missing: string[]; withdrawn: string[] };
+  tests: TestRow[];
+  weak_days: Partial<Record<Metric, { window_days: number; best: WeakDay[]; worst: WeakDay[] }>>;
+};
+
+export type VerdictDoc = { version: number; versions: VerdictVersion[] };

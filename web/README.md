@@ -19,14 +19,14 @@ The browser never sees a snapshot tar and there is no proxy or Worker. It loads 
    - otherwise `obs/obs-YYYYMMDD.csv` (provisional, ČHMÚ `now/`);
    - otherwise, for a day that has **no** file in `obs/` yet, the newest snapshot `obs-public`, cleaned with the same quality codes and limits as `scripts/fetch_obs.py`.
    A final day is not gap-filled from a snapshot. A provisional day stays provisional until a final file is published. The catalog lists the quality and the source of every day.
-6. Scores each `model_version` on its own (rule R11). Lead D+k is `valid_time − snapshot_time` in `[24k, 24k+24)` hours, k = 0..5. D+0 is the first 24 hours after the snapshot. The preregistration’s main bands are still D+1 to D+3 (rule R2); D+4 and D+5 stay secondary. `scripts/score_stations.py` is unchanged and still scores k = 1..5. This page passes `min_lead=0` when it reduces a snapshot.
-7. Writes `catalog.json`, `scores.json` and `snaps/<id>.json.gz`.
+6. Scores each model version on its own (rule R11): the ledger's `model_version`, split where `register/model-versions.json` says one value covered two models (`scripts/model_versions.py`). A new ledger value is its own version with no change here. Lead D+k is `valid_time − snapshot_time` in `[24k, 24k+24)` hours, k = 0..5. D+0 is the first 24 hours after the snapshot. The preregistration’s main bands are still D+1 to D+3 (rule R2); D+4 and D+5 stay secondary. `scripts/score_stations.py` is unchanged and still scores k = 1..5. This page passes `min_lead=0` when it reduces a snapshot.
+7. Writes `catalog.json`, `scores.json`, `verdict.json` and `snaps/<id>.json.gz`.
 
 Anyone can rerun it. The catalog records the script sha256, the chain head, the asset hashes and the observation-file hashes.
 
 ### Fairness
 
-Aligned with `preregistration/v1.md` where this page can be (R1–R5, R7, R11). It does not run the block bootstrap (R8) and it does not say that a model works.
+Aligned with `preregistration/v1.md` where this page can be (R1–R5, R7, R11). The score tables do not run the block bootstrap and do not say that a model works; the pre-registered tests are in `verdict.json` (below).
 
 For each variable and lead, non-AI series are added from the fullest coverage to the sparsest **while the common station-hours stay at least half of the hours where the AI and an observation both exist, and at least 24 pairs**. MAE, bias and RMSE in that table all use that one set. A series that would shrink the set further is listed under “not in this table”, with the reason. It is not given a second MAE on a different set of hours.
 
@@ -39,6 +39,10 @@ For each variable and lead, non-AI series are added from the fullest coverage to
 The ranking table is that MAE order. Nothing is pinned to the top. The charts open on MeteoVerdict (the blend), MeteoVerdict AI, ICON-D2, ALADIN 1 km, and the lowest-MAE series that is not already one of those. Ticks are stored per page in the browser and override that default after the user changes them.
 
 Rule R7 is shown as a label (`not enough data` / `preliminary` / 60 days recorded). Sixty days still do not, by themselves, mean a model works.
+
+### Verdict (`verdict.json`)
+
+`scripts/verdict.py`, per version, at D+1 only: the two hypotheses of rule R6 for Tmax, Tmin, hourly temperature and hourly wind (eight tests), MAE difference with 4-day and 14-day block-bootstrap intervals (R8), Holm-corrected p (R6), the R7 label, the days and months behind it, the pairs left out (R3), the missing snapshots (R10) and the AI's worst and best 5 of the last 30 days (R12). The readings of the rules, including how the best public model is chosen, are in `preregistration/v1-addendum-2026-12-22.md`. The word “works” appears only for the label `works`. The panel is in Czech and English. The file is a few tens of kilobytes and does not count against the chart budget below.
 
 ### Schema
 

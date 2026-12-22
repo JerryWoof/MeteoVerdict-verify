@@ -67,6 +67,16 @@ export function Info({ catalog }: { catalog: Catalog }) {
         D+1 to D+3. D+4 and D+5 are secondary.
       </p>
 
+      <h2>The verdict</h2>
+      <p>
+        The tests above the scores are the ones written down before the live series: the AI against our blend and
+        against the best public model, for the daily maximum, daily minimum, hourly temperature and wind at D+1. They use
+        a bootstrap over 4-day blocks (14-day blocks as a check) and the Holm correction. The best public model is picked
+        for each 4-day block from the other blocks only. See the{" "}
+        <a href={`${REPO}/blob/main/preregistration/v1-addendum-2026-12-22.md`}>addendum</a>, which also records the model
+        change of 1 November 2026.
+      </p>
+
       <h2>Scores and Ledger</h2>
       <p>
         Scores is the network figure for the recorded period: one MAE per series on the common station-hours. Open a
