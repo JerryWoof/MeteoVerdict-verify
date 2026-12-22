@@ -29,6 +29,8 @@ What is computed (pre-registration rules R1-R5, ``preregistration/v1.md``):
   measured one the largest of the part's hourly gusts (at least ``MIN_PART_OBS``). Cloud cover (%) and
   sunshine (s of the hour) are scored hourly like precipitation, where the frozen day has them
   (``scripts/fetch_obs.py``, hourly elements N and SSV1H; days frozen earlier do not).
+* Versions are not pooled (R11): only the snapshots of the newest model version are scored
+  (``model_versions``, ``register/model-versions.json``); the output names it.
 * The chart window of lead k uses, for each hour, the snapshot 24k..24k+5 hours before it (one of
   the four daily snapshots); the statistics use all snapshots of the band.
 
@@ -52,6 +54,7 @@ from zoneinfo import ZoneInfo
 import polars as pl
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import model_versions as mv  # noqa: E402
 import verify_public as vp  # noqa: E402
 
 VERSION = "3"
@@ -411,6 +414,9 @@ def main() -> int:
     stations = reg["stations"]
     withdrawn = vp.read_withdrawn(args.ledger)
     ok = [r for r in ok if r["asset"]["tag"] not in withdrawn]  # taken down on purpose, see withdrawn.json
+    splits = mv.load_splits()
+    version = mv.label(ok[-1], splits) if ok else None
+    ok = [r for r in ok if mv.label(r, splits) == version]  # R11: one version, never pooled
     if not ok:
         print("no snapshot with a published asset yet; nothing to score")
         return 0
@@ -422,6 +428,7 @@ def main() -> int:
         "version": 1, "kind": "test" if args.test else "live",
         "generated": datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "stations": stations, "names": NAMES, "units": UNITS, "primary": list(PRIMARY), "leads": list(LEADS),
+        "model_version": version,
         "asof": result["asof"], "overall": result["overall"], "data": result["data"],
         "provenance": {
             "snapshots": {"ok_used": len(ok), "ledger_rows": len(ledger),
@@ -438,7 +445,7 @@ def main() -> int:
                     "source": "https://opendata.chmi.cz/meteorology/climate/"},
             "stations": {"file": "register/stations40.json", "sha256": sha256_file(args.stations), "n": len(stations)},
             "script": {"version": VERSION, "sha256": sha256_file(me), "polars": pl.__version__},
-            "rules": "preregistration/v1.md R1-R5; leads D+k = [24k, 24k+24) h; common pairs; no filling",
+            "rules": "preregistration/v1.md R1-R5, R11; leads D+k = [24k, 24k+24) h; common pairs; no filling",
             "command": "python3 scripts/score_stations.py" + (f" --ledger {args.ledger.name}" if args.ledger.name != "ledger" else ""),
         },
     }  # fmt: skip

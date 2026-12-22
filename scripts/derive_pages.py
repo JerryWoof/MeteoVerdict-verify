@@ -9,6 +9,8 @@ What is written (see ``web/README.md`` for the full schema):
 
 * ``catalog.json`` — stations, snapshot index, observation-day quality, names, thresholds, provenance.
 * ``scores.json`` — MAE, bias and RMSE for the whole recorded period, per model version (rule R11).
+* ``verdict.json`` — the pre-registered tests at D+1 per model version (``scripts/verdict.py``), the
+  outage log (R10) and the pairs left out (R3).
 * ``snaps/<id>.json.gz`` — slim forecast-versus-observation grids for the station charts.
 
 Fairness (preregistration R1–R5, R7, R11):
@@ -56,7 +58,9 @@ import polars as pl
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import fetch_obs  # noqa: E402
+import model_versions as mv  # noqa: E402
 import score_stations as ss  # noqa: E402
+import verdict  # noqa: E402
 import verify_public as vp  # noqa: E402
 
 VERSION = "2"
@@ -498,7 +502,8 @@ def lead_coverage(kept: pl.DataFrame, obs: pl.DataFrame, when: datetime) -> dict
     return result
 
 
-def chart_document(snap: LoadedSnap, kept: pl.DataFrame, obs: pl.DataFrame, station_ids: list[str]) -> dict:
+def chart_document(snap: LoadedSnap, kept: pl.DataFrame, obs: pl.DataFrame, station_ids: list[str],
+                   version: str | None = None) -> dict:
     """Forecasts (after R1) and the observations that fall on those same forecast hours.
 
     Each series is stored on its own. Hours before the snapshot, and hours after the last
@@ -558,7 +563,7 @@ def chart_document(snap: LoadedSnap, kept: pl.DataFrame, obs: pl.DataFrame, stat
         "id": snap_id_of(row),
         "snapshot_time": row["snapshot_time"],
         "issue_time": row.get("issue_time"),
-        "model_version": row.get("model_version"),
+        "model_version": version or row.get("model_version"),
         "sha256": row["asset"]["sha256"],
         "lead0": lead0,
         "hours": hours,
@@ -740,6 +745,70 @@ def score_version(
     }
 
 
+# ---- outages and the verdict -----------------------------------------------------------------
+
+
+def outages(ledger: list[dict], splits: list[dict], withdrawn: list[str]) -> dict[str, dict]:
+    """R10, per scoring version: the official slots (every 6 h from the first ledger row to the last),
+    those without a published snapshot, and the reason. A slot without a row is missing too. A slot
+    without a forecast counts for the version of the last snapshot before it."""
+    if not ledger:
+        return {}
+    rows = {row["snapshot_time"]: row for row in ledger}
+    at, last = vp.parse_time(min(rows)), vp.parse_time(max(rows))
+    version = next((r.get("model_version") for r in ledger if r.get("model_version")), None)
+    out: dict[str, dict] = {}
+    while at <= last:
+        stamp = f"{at:%Y-%m-%dT%H:%M:%SZ}"
+        row = rows.get(stamp)
+        ok = bool(row and row.get("status") == "ok")
+        if ok:
+            version = row.get("model_version")
+            name = mv.label(row, splits)
+        else:
+            name = mv.label({"model_version": version, "snapshot_time": stamp}, splits)
+        entry = out.setdefault(name, {"expected": 0, "ok": 0, "missing": [], "withdrawn": []})
+        entry["expected"] += 1
+        if not ok:
+            entry["missing"].append(stamp)
+        elif row.get("asset") and row["asset"]["tag"] in withdrawn:
+            entry["withdrawn"].append(stamp)
+        else:
+            entry["ok"] += 1
+        at += timedelta(hours=6)
+    return out
+
+
+def build_verdict(pair_files: dict[str, list[Path]], version_meta: list[dict], dropped: dict, outage: dict,
+                  quality: dict[str, str]) -> dict:  # fmt: skip
+    """``verdict.json``: one entry per scoring version, newest first."""
+    versions = []
+    for meta in sorted(version_meta, key=lambda m: m["first"] or "", reverse=True):
+        name = meta["model_version"]
+        frames = [pl.scan_parquet(p).filter(pl.col("lead") == verdict.LEAD).collect() for p in pair_files.get(name, [])]
+        long = pl.concat(frames) if frames else pl.DataFrame()
+        obs_days = sorted({d.isoformat() for d in long["valid_time"].dt.date().unique()}) if frames and long.height else []
+        lost = {variable: series for (variable, lead), series in dropped.get(name, {}).items() if lead == verdict.LEAD}
+        versions.append({
+            "model_version": name,
+            "first": meta["first"],
+            "last": meta["last"],
+            "snapshot_days": meta["days"],
+            "obs_days": {"total": len(obs_days), "provisional": sum(quality.get(d) != "final" for d in obs_days)},
+            "outages": outage.get(name, {"expected": 0, "ok": 0, "missing": [], "withdrawn": []}),
+            **verdict.evaluate(long, NAMES, name, lost),
+        })
+    return {
+        "version": 1,
+        "rules": "preregistration/v1.md R1-R12, read as in preregistration/v1-addendum-2026-12-22.md",
+        "lead": verdict.LEAD,
+        "method": {"blocks": list(verdict.BLOCKS), "replicates": verdict.REPLICATES, "seed": verdict.SEED,
+                   "tests_per_version": verdict.TESTS, "min_hours": verdict.MIN_HOURS, "coverage": verdict.COVERAGE,
+                   "preliminary_days": verdict.PRELIMINARY_DAYS, "works_days": verdict.WORKS_DAYS},  # fmt: skip
+        "versions": versions,
+    }
+
+
 # ---- dataset ---------------------------------------------------------------------------------
 
 
@@ -751,9 +820,12 @@ def build_dataset(
     *,
     withdrawn: list[str] | None = None,
     ledger_meta: dict | None = None,
+    ledger: list[dict] | None = None,
+    splits: list[dict] | None = None,
 ) -> dict:
-    """Write ``catalog.json``, ``scores.json`` and ``snaps/*.json.gz`` under ``out`` and return the catalog."""
+    """Write ``catalog.json``, ``scores.json``, ``verdict.json`` and ``snaps/*.json.gz`` under ``out`` and return the catalog."""
     snaps = sorted(snaps, key=lambda item: item.row["snapshot_time"])
+    splits = mv.load_splits() if splits is None else splits
     station_ids = [station["id"] for station in stations]
     files, quality = ss.obs_files(obs_dir) if obs_dir.exists() else ([], {})
     repo = csvs_to_long(files, quality)
@@ -789,11 +861,11 @@ def build_dataset(
     coverage_acc: dict[str, dict[str, dict[int, dict]]] = {}
     for snap, kept, late in prepared:
         row = snap.row
-        version = row.get("model_version") or "unknown"
+        version = mv.label(row, splits)
         sid = snap_id_of(row)
         day = row["snapshot_time"][:10]
         when = vp.parse_time(row["snapshot_time"])
-        doc = chart_document(snap, kept, obs, station_ids)
+        doc = chart_document(snap, kept, obs, station_ids, version)
         cov = lead_coverage(kept, obs, when)
         version_cov = coverage_acc.setdefault(version, {})
         for variable, leads in cov.items():
@@ -833,9 +905,9 @@ def build_dataset(
 
     by_version_scores: dict[str, dict] = {}
     version_meta = []
-    versions = sorted({snap.row.get("model_version") or "unknown" for snap in snaps}) if snaps else []
+    versions = sorted({mv.label(snap.row, splits) for snap in snaps})
     for version in versions:
-        group = [snap for snap in snaps if (snap.row.get("model_version") or "unknown") == version]
+        group = [snap for snap in snaps if mv.label(snap.row, splits) == version]
         days = sorted({snap.row["snapshot_time"][:10] for snap in group})
         files_v = pair_files.get(version, [])
         by_version_scores[version] = score_version(
@@ -879,6 +951,8 @@ def build_dataset(
             ),
         },
         "stations": {"file": "register/stations40.json", "n": len(stations)},
+        "model_versions": {"file": "register/model-versions.json", "splits": splits},
+        "verdict_script": {"file": "scripts/verdict.py", "sha256": sha256_file(Path(verdict.__file__))},
         "chart": {
             "enc": ENC,
             "scale": SCALE,
@@ -919,6 +993,10 @@ def build_dataset(
     scores = {"version": 1, "generated": catalog["generated"], "by_version": by_version_scores}
     _write_json(out / "catalog.json", catalog)
     _write_json(out / "scores.json", scores)
+    outage = outages(ledger if ledger is not None else [snap.row for snap in snaps], splits, list(withdrawn or []))
+    day_qualities = {item["day"]: item["quality"] for item in days_meta}
+    checks = build_verdict(pair_files, version_meta, dropped, outage, day_qualities)
+    _write_json(out / "verdict.json", {**checks, "generated": catalog["generated"]})
     (out / "README.md").write_text(
         "Generated by scripts/derive_pages.py from the public ledger, snapshot releases and obs/.\n"
         "Do not edit by hand. Schema and the Pages/DNS steps: web/README.md in the main branch.\n"
@@ -1066,7 +1144,7 @@ def main() -> int:
         print("no snapshot with a published asset; writing an empty catalog")
         catalog = build_dataset([], args.obs, stations, args.out, withdrawn=withdrawn, ledger_meta={
             "rows": len(ledger), "chain_head": ledger[-1]["chain_hash"] if ledger else None,
-        })
+        }, ledger=ledger)
         report(catalog, args.out)
         return 0
     loaded = load_snaps(ok, [station["id"] for station in stations], args.snap_dir, args.cache, args.repo, set(quality))
@@ -1080,7 +1158,7 @@ def main() -> int:
         "chain_head": ledger[-1]["chain_hash"],
         "assets_sha256": vp.sha256("\n".join(f"{row['asset']['name']} {row['asset']['sha256']}" for row in ok).encode()),
     }
-    catalog = build_dataset(loaded, args.obs, stations, args.out, withdrawn=withdrawn, ledger_meta=meta)
+    catalog = build_dataset(loaded, args.obs, stations, args.out, withdrawn=withdrawn, ledger_meta=meta, ledger=ledger)
     report(catalog, args.out)
     return 0
 

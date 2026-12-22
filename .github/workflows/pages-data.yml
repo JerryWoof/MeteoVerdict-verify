@@ -14,6 +14,9 @@ on:
       - "scripts/score_stations.py"
       - "scripts/fetch_obs.py"
       - "scripts/verify_public.py"
+      - "scripts/verdict.py"
+      - "scripts/model_versions.py"
+      - "register/model-versions.json"
       - ".github/workflows/pages-data.yml"
   release:
     types: [published]
