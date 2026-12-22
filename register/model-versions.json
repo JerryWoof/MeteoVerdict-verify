@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "note": "Splits of a ledger model_version that covered more than one model (rule R11). Ledger rows are never changed. A ledger model_version not listed here is scored under its own name.",
+  "splits": [
+    {
+      "ledger_model_version": "meteoverdict_ai-v2",
+      "label": "meteoverdict_ai-v2@2026-11-01",
+      "from_issue_time": "2026-11-01T10:13:00Z",
+      "first_snapshot": "2026-11-01T12:00:00Z",
+      "reason": "A change to the AI's temperature model went into production on 1 November 2026 without a new model_version in the ledger.",
+      "addendum": "preregistration/v1-addendum-2026-12-22.md"
+    }
+  ]
+}

@@ -344,6 +344,12 @@ figcaption { font-size: 0.86rem; color: var(--muted); margin-bottom: 0.2rem; }
 
 .y-unit { font-size: 13px; font-weight: 650; fill: var(--ink); }
 .fold { margin: 1.8rem 0 0.4rem; }
+.verdict-head { display: flex; justify-content: space-between; align-items: baseline; gap: 1rem; }
+.verdict h2 { margin: 0; font-size: 1.15rem; }
+.verdict table { font-size: 0.86rem; }
+.verdict caption { caption-side: top; text-align: left; font-weight: 600; color: var(--ink); padding-bottom: 0.3rem; }
+.verdict .ci { display: block; color: var(--muted); font-size: 0.82em; }
+.verdict .fold { margin-top: 0.8rem; }
 .fold summary { cursor: pointer; font-weight: 600; }
 .info h2 { font-size: 1.35rem; margin: 1.7rem 0 0.35rem; }
 .info h2:first-child { margin-top: 0; }

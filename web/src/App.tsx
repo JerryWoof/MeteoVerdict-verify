@@ -4,7 +4,8 @@ import { fmtTime } from "./lib/format";
 import { Info } from "./info";
 import { Overview } from "./overview";
 import { Snapshots } from "./snapshots";
-import type { Catalog, Scores } from "./types";
+import type { Catalog, Scores, VerdictDoc } from "./types";
+import { Verdict } from "./verdict";
 import { EmptyState } from "./widgets";
 
 const BASE = import.meta.env.BASE_URL;
@@ -13,18 +14,24 @@ export function App() {
   const [tab, setTab] = useState<"scores" | "ledger" | "info">("scores");
   const [catalog, setCatalog] = useState<Catalog | null>(null);
   const [scores, setScores] = useState<Scores | null>(null);
+  const [verdict, setVerdict] = useState<VerdictDoc | null>(null);
   const [version, setVersion] = useState<string>("");
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     let cancel = false;
-    Promise.all([loadJson(`${BASE}data/catalog.json`), loadJson(`${BASE}data/scores.json`)])
-      .then(([catalogDoc, scoresDoc]) => {
+    Promise.all([
+      loadJson(`${BASE}data/catalog.json`),
+      loadJson(`${BASE}data/scores.json`),
+      loadJson(`${BASE}data/verdict.json`).catch(() => null), // data built before verdict.json existed
+    ])
+      .then(([catalogDoc, scoresDoc, verdictDoc]) => {
         if (cancel) return;
         const next = catalogDoc as Catalog;
         const scored = scoresDoc as Scores;
         setCatalog(next);
         setScores(scored);
+        setVerdict(verdictDoc as VerdictDoc | null);
         const latest = [...next.versions].sort((a, b) => (b.last ?? "").localeCompare(a.last ?? ""))[0];
         setVersion(latest?.model_version ?? next.versions[0]?.model_version ?? "");
       })
@@ -39,6 +46,7 @@ export function App() {
   const versionMeta = catalog?.versions.find((item) => item.model_version === version);
   const byVariable = version && scores ? scores.by_version[version] : null;
   const chain = catalog?.provenance.ledger?.chain_head;
+  const checks = verdict?.versions.find((item) => item.model_version === version);
 
   return (
     <>
@@ -92,7 +100,10 @@ export function App() {
               )}
             </section>
             {tab === "scores" ? (
-              <Overview key={version} catalog={catalog} byVariable={byVariable} modelVersion={version} />
+              <>
+                {checks && <Verdict data={checks} names={catalog.names} />}
+                <Overview key={version} catalog={catalog} byVariable={byVariable} modelVersion={version} />
+              </>
             ) : tab === "ledger" ? (
               <Snapshots catalog={catalog} />
             ) : (

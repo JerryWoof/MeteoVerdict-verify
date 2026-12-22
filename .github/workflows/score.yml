@@ -8,7 +8,7 @@ name: score
 on:
   push:
     branches: [main]
-    paths: ["ledger/**", "obs/**", "register/stations40.json", "scripts/score_stations.py", "scripts/build_explorer.py", "scripts/verify_public.py", ".github/workflows/score.yml"]
+    paths: ["ledger/**", "obs/**", "register/stations40.json", "scripts/score_stations.py", "scripts/build_explorer.py", "scripts/verify_public.py", "scripts/model_versions.py", "register/model-versions.json", ".github/workflows/score.yml"]
   schedule:
     - cron: "50 5 * * *"
   workflow_dispatch:
